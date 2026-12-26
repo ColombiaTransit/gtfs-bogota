@@ -2,9 +2,16 @@ name: Validate Latest GTFS
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the releases (off = build and validate only)"
+        type: boolean
+        default: true
 
   schedule:
-    - cron: "0 5 * * *"
+    # 09:45 UTC = 04:45 Bogotá, after TransMilenio publishes the day's GTFS.zip
+    # on gtfs.transmilenio.gov.co (around 04:20 Bogotá).
+    - cron: "45 9 * * *"
 env:
   GTFS_VALIDATOR_VERSION: latest       # or pin e.g. "v5.0.1"
 
@@ -141,6 +148,27 @@ jobs:
             -i latest_gtfs_pfaedle.zip \
             -o validation-report
 
+      - name: Validation summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          r = json.load(open("validation-report/report.json"))
+          rows = sorted(((n["severity"], n["code"], n["totalNotices"]) for n in r["notices"]),
+                        key=lambda x: ({"ERROR": 0, "WARNING": 1}.get(x[0], 2), -x[2]))
+          lines = [f"{sev:8} {code:45} {count}" for sev, code, count in rows]
+          print("\n".join(lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("### GTFS validation\n\n```\n" + "\n".join(lines) + "\n```\n")
+          PY
+
+      - name: Upload validation report (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report
+          path: validation-report/
+
       - name: Generate tags
         run: |
           VERSION_TAG=$(cat latest_gtfs_key.txt | sed 's/.zip$//')
@@ -149,6 +177,7 @@ jobs:
           echo "LATEST_TAG=latest" >> $GITHUB_ENV
 
       - name: Create versioned release
+        if: github.event_name == 'schedule' || inputs.publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -158,6 +187,7 @@ jobs:
             --notes "Automated GTFS build and validation"
 
       - name: Refresh latest release
+        if: github.event_name == 'schedule' || inputs.publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -168,6 +198,7 @@ jobs:
             --notes "Latest generated GTFS feed"
 
       - name: Upload versioned assets
+        if: github.event_name == 'schedule' || inputs.publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -178,6 +209,7 @@ jobs:
             --clobber
 
       - name: Upload latest assets
+        if: github.event_name == 'schedule' || inputs.publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

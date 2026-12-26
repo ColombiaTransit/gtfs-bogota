@@ -13,8 +13,17 @@ import math
 from pathlib import Path
 from datetime import datetime
 
+# TransMilenio's own open-data portal: the GTFS that its GTFS Realtime
+# (tripupdates.pb, positions.pb) refers to. Published daily around 04:20 Bogotá;
+# manifest.json lists the files with their last_modified time. The portal
+# answers 403 to European IPs; GitHub Actions (US) can reach it.
+PORTAL_URL = "https://gtfs.transmilenio.gov.co/"
+# Previous source. Its trip_ids do not match the realtime feeds (16 % on
+# 26 Dec 2026, against 99.9 % for the portal), so it is only used with
+# GTFS_SOURCE=bucket.
 BASE_URL = "https://storage.googleapis.com/gtfs-estaticos/"
 OUTPUT_FILE = "latest_gtfs.zip"
+HEADERS = {"User-Agent": "ColombiaTransit-gtfs-bogota (+https://github.com/ColombiaTransit/gtfs-bogota)"}
 
 def deduplicate_routes(gtfs_zip):
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -188,31 +197,52 @@ def parse_bucket_listing(xml_content):
     return latest
 
 
-def main():
-    print(f"Fetching bucket index: {BASE_URL}")
+def latest_from_portal():
+    """Return (url, version_key, last_modified) of GTFS.zip from manifest.json."""
+    print(f"Fetching manifest: {PORTAL_URL}manifest.json")
+    r = requests.get(PORTAL_URL + "manifest.json", headers=HEADERS, timeout=60)
+    r.raise_for_status()
+    manifest = r.json()
+    entry = next(
+        (f for f in manifest.get("files", []) if f.get("file_name") == "GTFS.zip"),
+        None,
+    )
+    if not entry or not entry.get("available", True):
+        raise SystemExit("manifest.json lists no available GTFS.zip")
+    modified = datetime.fromisoformat(entry["last_modified"])
+    key = f"GTFS_{modified.strftime('%Y%m%d')}.zip"
+    return entry.get("url") or PORTAL_URL + "GTFS.zip", key, modified
 
+
+def latest_from_bucket():
+    print(f"Fetching bucket index: {BASE_URL}")
     response = requests.get(BASE_URL, timeout=60)
     response.raise_for_status()
-
     latest = parse_bucket_listing(response.text)
-
     if not latest:
-        print("No GTFS files found")
-        sys.exit(1)
+        raise SystemExit("No GTFS files found")
+    return f"{BASE_URL}{latest['key']}", latest["key"], latest["timestamp"]
 
-    download_url = f"{BASE_URL}{latest['key']}"
 
-    print(f"Latest file: {latest['key']}")
-    print(f"Last modified: {latest['timestamp']}")
-    print(f"Downloading: {download_url}")
+def main():
+    source = os.environ.get("GTFS_SOURCE", "portal")
+    url, key, modified = latest_from_portal() if source == "portal" else latest_from_bucket()
 
-    r = requests.get(download_url, stream=True, timeout=300)
+    print(f"Source: {source}")
+    print(f"Latest file: {key}")
+    print(f"Last modified: {modified}")
+    print(f"Downloading: {url}")
+
+    # One download only: the portal answers 429 to quick repeated requests.
+    r = requests.get(url, headers=HEADERS, stream=True, timeout=600)
     r.raise_for_status()
 
     with open(OUTPUT_FILE, "wb") as fh:
         for chunk in r.iter_content(chunk_size=1024 * 1024):
             if chunk:
                 fh.write(chunk)
+
+    latest = {"key": key}
 
     size_mb = Path(OUTPUT_FILE).stat().st_size / 1024 / 1024
     print(f"Saved {OUTPUT_FILE} ({size_mb:.2f} MB)")

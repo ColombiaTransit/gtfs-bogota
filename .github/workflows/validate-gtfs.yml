@@ -148,6 +148,27 @@ jobs:
             -i latest_gtfs_pfaedle.zip \
             -o validation-report
 
+      - name: Validation summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          r = json.load(open("validation-report/report.json"))
+          rows = sorted(((n["severity"], n["code"], n["totalNotices"]) for n in r["notices"]),
+                        key=lambda x: ({"ERROR": 0, "WARNING": 1}.get(x[0], 2), -x[2]))
+          lines = [f"{sev:8} {code:45} {count}" for sev, code, count in rows]
+          print("\n".join(lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("### GTFS validation\n\n```\n" + "\n".join(lines) + "\n```\n")
+          PY
+
+      - name: Upload validation report (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report
+          path: validation-report/
+
       - name: Generate tags
         run: |
           VERSION_TAG=$(cat latest_gtfs_key.txt | sed 's/.zip$//')

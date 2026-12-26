@@ -1,0 +1,31 @@
+name: Probe TransMilenio GTFS Realtime
+
+# Checks whether TransMilenio's GTFS Realtime (gtfs.transmilenio.gov.co) matches
+# the ids of our feed (release latest). Runs from GitHub (US); the feed answers
+# 403 from the Netherlands.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Download our latest feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download latest --repo "${{ github.repository }}" --pattern latest_gtfs_pfaedle.zip
+      - name: Probe
+        run: |
+          pip install gtfs-realtime-bindings==1.0.0
+          python scripts/probe_realtime.py latest_gtfs_pfaedle.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: realtime-probe
+          path: realtime-probe.json

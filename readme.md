@@ -25,11 +25,15 @@ This project aims to:
 
 ## GTFS Feed
 
-Official GTFS feed:
+Official GTFS feed, from TransMilenio's open-data portal (since 26 December
+2026; the same GTFS its GTFS Realtime refers to, see `docs/realtime.md`):
 
 ```text
-https://storage.googleapis.com/gtfs-estaticos/
+https://gtfs.transmilenio.gov.co/GTFS.zip
 ```
+
+Previous source (other trip_ids; `GTFS_SOURCE=bucket`):
+`https://storage.googleapis.com/gtfs-estaticos/`
 
 ## Fares
 

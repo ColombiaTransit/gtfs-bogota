@@ -21,11 +21,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download latest --repo "${{ github.repository }}" --pattern latest_gtfs_pfaedle.zip
-      - name: Probe
+      - name: Download TransMilenio's own GTFS.zip (published daily)
+        run: curl -fsSL -A "ColombiaTransit-probe" -o tmsa-GTFS.zip https://gtfs.transmilenio.gov.co/GTFS.zip
+      - name: Probe against our release
         run: |
           pip install gtfs-realtime-bindings==1.0.0
           python scripts/probe_realtime.py latest_gtfs_pfaedle.zip
+          mv realtime-probe.json realtime-probe-release.json
+      - name: Probe against TransMilenio's GTFS.zip
+        run: |
+          python scripts/probe_realtime.py tmsa-GTFS.zip
+          mv realtime-probe.json realtime-probe-tmsa.json
+          python3 - <<'PY'
+          import zipfile, csv, io
+          for z in ("latest_gtfs_pfaedle.zip", "tmsa-GTFS.zip"):
+              f = zipfile.ZipFile(z)
+              trips = list(csv.DictReader(io.TextIOWrapper(f.open("trips.txt"), encoding="utf-8-sig")))
+              print(z, len(trips), "trips, e.g.", [t["trip_id"] for t in trips[:3]], "names", sorted(f.namelist())[:20])
+          PY
       - uses: actions/upload-artifact@v5
         with:
           name: realtime-probe
-          path: realtime-probe.json
+          path: realtime-probe-*.json
